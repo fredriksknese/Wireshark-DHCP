@@ -5,8 +5,42 @@ local dhcp_txid = Field.new("dhcp.id")
 
 local Lib = {}
 
--- This program will register a menu that will open a window with a count of occurrences
--- of every address in the capture
+-- DHCP message types indexed by their option value (1..18).
+-- This doubles as the canonical column order for the output table.
+local MSG_TYPES = {
+	"DHCPDISCOVER",
+	"DHCPOFFER",
+	"DHCPREQUEST",
+	"DHCPDECLINE",
+	"DHCPACK",
+	"DHCPNAK",
+	"DHCPRELEASE",
+	"DHCPINFORM",
+	"DHCPFORCERENEW",
+	"DHCPLEASEQUERY",
+	"DHCPLEASEUNASSIGNED",
+	"DHCPLEASEUNKNOWN",
+	"DHCPLEASEACTIVE",
+	"DHCPBULKLEASEQUERY",
+	"DHCPLEASEQUERYDONE",
+	"DHCPACTIVELEASEQUERY",
+	"DHCPLEASEQUERYSTATUS",
+	"DHCPTLS",
+}
+
+-- Pad a string to a fixed width. align == "r" right-aligns, otherwise left.
+local function pad(s, width, align)
+	s = tostring(s)
+	local gap = width - #s
+	if gap <= 0 then return s end
+	if align == "r" then
+		return string.rep(" ", gap) .. s
+	end
+	return s .. string.rep(" ", gap)
+end
+
+-- This program registers a menu that opens a window summarising every DHCP
+-- transaction (by transaction id) as an aligned table.
 local menuable_tap = function(args)
 
 	local txids = {}
@@ -31,10 +65,8 @@ local menuable_tap = function(args)
 		local dhcp_req_ip_field = dhcp_req_ip()
 		if txid_field and dhcptype then
 
-			-- we need to convert the txid to a string
-			--local txid = string.format("0x%08x", tonumber( tostring(txid_field.label) ) )
 			local txid = txid_field.label
-			
+
 			txids[txid] = txids[txid] or {}
 			local bucket = txids[txid]
 			-- if we have a hw address, we will store it
@@ -45,49 +77,10 @@ local menuable_tap = function(args)
 			if dhcp_req_ip_field and not bucket["REQIP"] then
 				bucket["REQIP"] = dhcp_req_ip_field.label
 			end
-	
-			dhcptype = dhcptype.value
 
-			local label = "ERROR_PARSED"
-			if dhcptype == 1 then
-				label = "DHCPDISCOVER" 
-			elseif dhcptype == 2 then
-				label = "DHCPOFFER"
-			elseif dhcptype == 3 then
-				 label = "DHCPREQUEST"
-			elseif dhcptype == 4 then
-				 label = "DHCPDECLINE"
-			elseif dhcptype == 5 then
-				 label = "DHCPACK"
-			elseif dhcptype == 6 then
-				 label = "DHCPNAK"
-			elseif dhcptype == 7 then
-				 label = "DHCPRELEASE"
-			elseif dhcptype == 8 then
-				 label = "DHCPINFORM"
-			elseif dhcptype == 9 then
-				 label = "DHCPFORCERENEW"
-			elseif dhcptype == 10 then
-				 label = "DHCPLEASEQUERY"
-			elseif dhcptype == 11 then
-				 label = "DHCPLEASEUNASSIGNED"
-			elseif dhcptype == 12 then
-				 label = "DHCPLEASEUNKNOWN"
-			elseif dhcptype == 13 then
-				 label = "DHCPLEASEACTIVE"
-			elseif dhcptype == 14 then
-				 label = "DHCPBULKLEASEQUERY"
-			elseif dhcptype == 15 then
-				 label = "DHCPLEASEQUERYDONE"
-			elseif dhcptype == 16 then
-				 label = "DHCPACTIVELEASEQUERY"
-			elseif dhcptype == 17 then
-				 label = "DHCPLEASEQUERYSTATUS"
-			elseif dhcptype == 18 then
-				 label = "DHCPTLS"
-			end
-			local count = bucket[label] or 0
-			bucket[label] = count + 1
+			-- map the numeric type straight to its label via the lookup table
+			local label = MSG_TYPES[dhcptype.value] or "ERROR_PARSED"
+			bucket[label] = (bucket[label] or 0) + 1
 		end
 	end
 
@@ -98,83 +91,97 @@ local menuable_tap = function(args)
 		tw:clear()
         txids = {}
 	end
-	
+
+	-- decide whether a transaction passes the current menu filter
+	local function passes(d)
+		if args == "FullDora" then
+			return d["DHCPDISCOVER"] and d["DHCPOFFER"] and d["DHCPREQUEST"] and d["DHCPACK"]
+		elseif args == "MissingDora" then
+			return not (d["DHCPDISCOVER"] and d["DHCPOFFER"] and d["DHCPREQUEST"] and d["DHCPACK"])
+		elseif args == "NoResponse" then
+			return not (d["DHCPOFFER"] or d["DHCPACK"] or d["DHCPNAK"])
+		end
+		-- "DisplayAll" and the default case show everything
+		return true
+	end
+
 	-- this function will be called once every few seconds to update our window
 	function tap.draw(t)
-		tw:clear()
-		tw:append("TXID\t")
-		tw:append("HWADDR\t")
-		tw:append("REQIP\t")
-		tw:append("DHCPDISCOVER\t") 
-		tw:append("DHCPOFFER\t") 
-		tw:append("DHCPREQUEST\t") 
-		tw:append("DHCPDECLINE\t") 
-		tw:append("DHCPACK\t") 
-		tw:append("DHCPNAK\t") 
-		tw:append("DHCPRELEASE\t") 
-		tw:append("DHCPINFORM\t") 
-		tw:append("DHCPFORCERENEW\t") 
-		tw:append("DHCPLEASEQUERY\t") 
-		tw:append("DHCPLEASEUNASSIGNED\t") 
-		tw:append("DHCPLEASEUNKNOWN\t") 
-		tw:append("DHCPLEASEACTIVE\t") 
-		tw:append("DHCPBULKLEASEQUERY\t") 
-		tw:append("DHCPLEASEQUERYDONE\t") 
-		tw:append("DHCPACTIVELEASEQUERY\t") 
-		tw:append("DHCPLEASEQUERYSTATUS\t") 
-		tw:append("DHCPTLS\t") 
-		tw:append("\n")
-		
-		local t = {}
-		for txid, dhcptypesTable in pairs(txids) do
-			if args == "DisplayAll" then
-				Lib.AddToOutput(t, txid, dhcptypesTable)
-			elseif args == "FullDora" then
-				if dhcptypesTable["DHCPDISCOVER"] and dhcptypesTable["DHCPOFFER"] and dhcptypesTable["DHCPREQUEST"] and dhcptypesTable["DHCPACK"] then
-					Lib.AddToOutput(t, txid, dhcptypesTable)			
-				end
-			elseif args == "MissingDora" then
-				if not (dhcptypesTable["DHCPDISCOVER"] and dhcptypesTable["DHCPOFFER"] and dhcptypesTable["DHCPREQUEST"] and dhcptypesTable["DHCPACK"]) then
-					Lib.AddToOutput(t, txid, dhcptypesTable)
-				end
-			elseif args == "NoResponse" then
-				if not (dhcptypesTable["DHCPOFFER"] or dhcptypesTable["DHCPACK"] or dhcptypesTable["DHCPNAK"]) then
-					Lib.AddToOutput(t, txid, dhcptypesTable)
-				end
-			else
-				-- this is the default case where we display all transactions
-				Lib.AddToOutput(t, txid, dhcptypesTable)
+		-- gather the transactions that pass the filter
+		local rows = {}
+		for txid, d in pairs(txids) do
+			if passes(d) then
+				rows[#rows + 1] = { txid = txid, data = d }
 			end
 		end
-		local lines = table.concat(t, "\n") .. "\n"
-		tw:append(lines)
+
+		-- work out which message-type columns actually have data, so we
+		-- don't render 18 mostly-empty columns
+		local active = {}
+		for _, name in ipairs(MSG_TYPES) do
+			for _, row in ipairs(rows) do
+				if (row.data[name] or 0) > 0 then
+					active[#active + 1] = name
+					break
+				end
+			end
+		end
+
+		-- build the full column list: fixed text columns, then active counts.
+		-- counts use a shortened header (drop the leading "DHCP").
+		local columns = {
+			{ key = "txid",  header = "TXID",   align = "l" },
+			{ key = "HW",    header = "HWADDR", align = "l" },
+			{ key = "REQIP", header = "REQIP",  align = "l" },
+		}
+		for _, name in ipairs(active) do
+			columns[#columns + 1] = { key = name, header = name:gsub("^DHCP", ""), align = "r" }
+		end
+
+		-- turn each row into a list of cell strings
+		local function cell(row, col)
+			if col.key == "txid" then return row.txid end
+			if col.key == "HW" or col.key == "REQIP" then return row.data[col.key] or "" end
+			return tostring(row.data[col.key] or 0)
+		end
+
+		-- compute the width of every column (header vs widest cell)
+		local widths = {}
+		for i, col in ipairs(columns) do
+			widths[i] = #col.header
+			for _, row in ipairs(rows) do
+				local len = #cell(row, col)
+				if len > widths[i] then widths[i] = len end
+			end
+		end
+
+		-- render
+		tw:clear()
+
+		local headerParts, sepParts = {}, {}
+		for i, col in ipairs(columns) do
+			headerParts[i] = pad(col.header, widths[i], col.align)
+			sepParts[i] = string.rep("-", widths[i])
+		end
+		tw:append(table.concat(headerParts, "  ") .. "\n")
+		tw:append(table.concat(sepParts, "  ") .. "\n")
+
+		for _, row in ipairs(rows) do
+			local parts = {}
+			for i, col in ipairs(columns) do
+				parts[i] = pad(cell(row, col), widths[i], col.align)
+			end
+			tw:append(table.concat(parts, "  ") .. "\n")
+		end
+
+		if #rows == 0 then
+			tw:append("(no matching transactions)\n")
+		else
+			tw:append(string.format("\n%d transaction(s)\n", #rows))
+		end
 	end
 end
-Lib.AddToOutput = function(t,txid,dhcptypesTable)
-		t[#t+1] = table.concat({
-			txid,
-			dhcptypesTable["HW"] or "",
-			dhcptypesTable["REQIP"] or "",
-			dhcptypesTable["DHCPDISCOVER"] or 0,
-			dhcptypesTable["DHCPOFFER"] or 0,
-			dhcptypesTable["DHCPREQUEST"] or 0,
-			dhcptypesTable["DHCPDECLINE"] or 0,
-			dhcptypesTable["DHCPACK"] or 0,
-			dhcptypesTable["DHCPNAK"] or 0,
-			dhcptypesTable["DHCPRELEASE"] or 0,
-			dhcptypesTable["DHCPINFORM"] or 0,
-			dhcptypesTable["DHCPFORCERENEW"] or 0,
-			dhcptypesTable["DHCPLEASEQUERY"] or 0,
-			dhcptypesTable["DHCPLEASEUNASSIGNED"] or 0,
-			dhcptypesTable["DHCPLEASEUNKNOWN"] or 0,
-			dhcptypesTable["DHCPLEASEACTIVE"] or 0,
-			dhcptypesTable["DHCPBULKLEASEQUERY"] or 0,
-			dhcptypesTable["DHCPLEASEQUERYDONE"] or 0,
-			dhcptypesTable["DHCPACTIVELEASEQUERY"] or 0,
-			dhcptypesTable["DHCPLEASEQUERYSTATUS"] or 0,
-			dhcptypesTable["DHCPTLS"] or 0
-		}, "\t")
-end
+
 local function DisplayAll()
 	menuable_tap("DisplayAll")
 	retap_packets()
